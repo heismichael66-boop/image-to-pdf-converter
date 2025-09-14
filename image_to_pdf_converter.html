@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image → PDF — Converter</title>
+  <meta name="description" content="Simple client-side Image to PDF converter with drag & drop, previews and page options (A4/Letter)." />
+
+  <!-- jsPDF (UMD build) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#0f1724; /* deep navy */
+      --card:#0b1220;
+      --accent-1: linear-gradient(135deg,#6ee7b7 0%, #3b82f6 100%);
+      --glass: rgba(255,255,255,0.04);
+      --muted: #9aa4b2;
+      --radius: 14px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;background: radial-gradient(1000px 600px at 10% 10%, rgba(59,130,246,0.08), transparent), linear-gradient(180deg,#071029 0%, #08121b 100%); color:#e6eef6}
+    .container{max-width:1100px;margin:36px auto;padding:28px}
+
+    header{display:flex;align-items:center;gap:18px}
+    .logo{width:54px;height:54px;border-radius:12px;background:var(--accent-1);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 30px rgba(11,18,32,0.6)}
+    .logo strong{color:#05203a}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:4px 0 0;color:var(--muted);font-size:13px}
+
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:var(--radius);padding:20px;margin-top:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:20px}
+
+    /* Upload area */
+    .uploader{border:2px dashed rgba(255,255,255,0.06);border-radius:12px;padding:28px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:var(--glass)}
+    .uploader.dragover{border-color:rgba(99,102,241,0.7);box-shadow:0 8px 40px rgba(59,130,246,0.06) inset}
+    .uploader input[type=file]{display:none}
+    .uploader .big{font-size:16px}
+    .btn{display:inline-block;padding:10px 14px;border-radius:10px;background:linear-gradient(90deg,#3b82f6,#6ee7b7);color:#03203a;font-weight:600;cursor:pointer;border:none}
+
+    /* Preview */
+    .previews{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-top:12px}
+    .thumb{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:8px;align-items:center;user-select:none}
+    .thumb img{max-width:100%;max-height:90px;border-radius:6px;object-fit:cover}
+    .thumb .meta{display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;font-size:12px;color:var(--muted)}
+    .controls{display:flex;flex-direction:column;gap:12px}
+    .panel{background:rgba(0,0,0,0.12);padding:12px;border-radius:10px}
+
+    /* bottom area */
+    .actions{display:flex;gap:8px;align-items:center}
+    .secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:10px;color:var(--muted);cursor:pointer}
+
+    footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}.container{padding:16px}}
+
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo"><strong>IP</strong></div>
+      <div>
+        <h1>Image → PDF Converter</h1>
+        <p class="lead">Fast client-side conversion — drag & drop images, reorder, choose page size & download PDF</p>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="grid">
+        <div>
+          <div id="drop-area" class="uploader">
+            <div class="big">Drop images here or</div>
+            <label class="btn" for="fileElem">Browse files</label>
+            <input id="fileElem" type="file" accept="image/*" multiple />
+            <div style="font-size:13px;color:var(--muted);margin-top:8px">Supported: JPG, PNG, WebP — all work client-side.</div>
+          </div>
+
+          <div id="previews" class="previews" style="margin-top:16px"></div>
+
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+            <button id="clearBtn" class="secondary">Clear All</button>
+            <button id="autoOrderBtn" class="secondary">Auto-sort (by name)</button>
+          </div>
+        </div>
+
+        <aside class="controls">
+          <div class="panel">
+            <h3 style="margin:0 0 8px 0">Page options</h3>
+            <label>Page size</label>
+            <select id="pageSize">
+              <option value="a4">A4 (210 × 297 mm)</option>
+              <option value="letter">Letter (8.5 × 11 in)</option>
+            </select>
+            <div style="height:8px"></div>
+            <label>Orientation</label>
+            <select id="orientation">
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+            <div style="height:8px"></div>
+            <label>Margins (mm)</label>
+            <input id="margin" type="number" value="10" min="0" style="width:100%" />
+            <div style="height:8px"></div>
+            <label>Image quality (0-1)</label>
+            <input id="quality" type="number" step="0.1" min="0.1" max="1" value="0.95" style="width:100%" />
+          </div>
+
+          <div class="panel">
+            <h3 style="margin:0 0 8px 0">Conversion</h3>
+            <div style="font-size:13px;color:var(--muted)">Pages: <span id="count">0</span></div>
+            <div style="height:10px"></div>
+            <button id="convertBtn" class="btn" style="width:100%">Convert to PDF</button>
+            <div style="height:8px"></div>
+            <div style="font-size:12px;color:var(--muted)">Filename</div>
+            <input id="filename" value="images-to-pdf" style="width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit" />
+          </div>
+
+          <div class="panel">
+            <h3 style="margin:0 0 8px 0">Tips</h3>
+            <ul style="margin:0;padding-left:18px;color:var(--muted);font-size:13px">
+              <li>Drag to reorder thumbnails before converting</li>
+              <li>For best results use images with the same orientation</li>
+              <li>All conversion happens locally in your browser</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <footer>
+        Built with jsPDF • No files leave your browser
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // eslint-disable-next-line
+    const { jsPDF } = window.jspdf;
+
+    const dropArea = document.getElementById('drop-area');
+    const fileElem = document.getElementById('fileElem');
+    const previews = document.getElementById('previews');
+    const countEl = document.getElementById('count');
+    const convertBtn = document.getElementById('convertBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const autoOrderBtn = document.getElementById('autoOrderBtn');
+
+    const pageSizeSelect = document.getElementById('pageSize');
+    const orientationSelect = document.getElementById('orientation');
+    const marginInput = document.getElementById('margin');
+    const qualityInput = document.getElementById('quality');
+    const filenameInput = document.getElementById('filename');
+
+    let items = []; // {file, url, name, id}
+
+    function updateCount(){ countEl.textContent = items.length }
+
+    function createThumb(item){
+      const div = document.createElement('div');
+      div.className = 'thumb';
+      div.draggable = true;
+      div.dataset.id = item.id;
+
+      const img = document.createElement('img');
+      img.src = item.url;
+      img.alt = item.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+
+      const name = document.createElement('div');
+      name.textContent = item.name.length > 18 ? item.name.slice(0,16)+"..": item.name;
+
+      const actions = document.createElement('div');
+
+      const left = document.createElement('button'); left.textContent = '◀'; left.className='secondary'; left.title='Move left';
+      const right = document.createElement('button'); right.textContent = '▶'; right.className='secondary'; right.title='Move right';
+      const del = document.createElement('button'); del.textContent = '✖'; del.className='secondary'; del.title='Remove';
+
+      left.style.marginRight = '6px'; right.style.marginRight = '6px';
+      left.onclick = ()=> moveItem(item.id, -1);
+      right.onclick = ()=> moveItem(item.id, +1);
+      del.onclick = ()=> removeItem(item.id);
+
+      actions.appendChild(left); actions.appendChild(right); actions.appendChild(del);
+
+      meta.appendChild(name); meta.appendChild(actions);
+
+      div.appendChild(img); div.appendChild(meta);
+
+      // drag handlers
+      div.addEventListener('dragstart', (e)=>{
+        e.dataTransfer.setData('text/plain', item.id);
+        div.style.opacity = '0.5';
+      });
+      div.addEventListener('dragend', ()=>{ div.style.opacity = ''; });
+      div.addEventListener('dragover', (e)=>{ e.preventDefault(); div.style.outline = '2px dashed rgba(255,255,255,0.06)'; });
+      div.addEventListener('dragleave', ()=>{ div.style.outline = ''; });
+      div.addEventListener('drop', (e)=>{
+        e.preventDefault(); div.style.outline='';
+        const srcId = e.dataTransfer.getData('text/plain');
+        reorder(srcId, item.id);
+      });
+
+      return div;
+    }
+
+    function render(){
+      previews.innerHTML = '';
+      for(const it of items){
+        previews.appendChild(createThumb(it));
+      }
+      updateCount();
+    }
+
+    function addFiles(files){
+      for(const f of files){
+        if(!f.type.startsWith('image/')) continue;
+        const id = Math.random().toString(36).slice(2,9);
+        const url = URL.createObjectURL(f);
+        items.push({file:f, url, name: f.name, id});
+      }
+      render();
+    }
+
+    fileElem.addEventListener('change', (e)=>{ addFiles(e.target.files); fileElem.value=''; });
+
+    ;['dragenter','dragover'].forEach(ev=>{
+      dropArea.addEventListener(ev, (e)=>{ e.preventDefault(); dropArea.classList.add('dragover'); });
+    });
+    ;['dragleave','drop'].forEach(ev=>{
+      dropArea.addEventListener(ev, (e)=>{ e.preventDefault(); dropArea.classList.remove('dragover'); });
+    });
+
+    dropArea.addEventListener('drop', (e)=>{
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      addFiles(files);
+    });
+
+    function removeItem(id){
+      const idx = items.findIndex(i=>i.id===id);
+      if(idx>=0){ URL.revokeObjectURL(items[idx].url); items.splice(idx,1); render(); }
+    }
+    function moveItem(id, dir){
+      const idx = items.findIndex(i=>i.id===id); if(idx<0) return;
+      const to = idx + dir; if(to<0 || to>=items.length) return;
+      const [it] = items.splice(idx,1); items.splice(to,0,it); render();
+    }
+    function reorder(srcId, destId){
+      const s = items.findIndex(i=>i.id===srcId); const d = items.findIndex(i=>i.id===destId); if(s<0||d<0) return;
+      const [it] = items.splice(s,1); items.splice(d,0,it); render();
+    }
+
+    clearBtn.addEventListener('click', ()=>{
+      for(const i of items) URL.revokeObjectURL(i.url);
+      items = []; render();
+    });
+
+    autoOrderBtn.addEventListener('click', ()=>{
+      items.sort((a,b)=> a.name.localeCompare(b.name)); render();
+    });
+
+    async function convert(){
+      if(items.length===0){ alert('Add some images first'); return; }
+
+      const size = pageSizeSelect.value; // 'a4' or 'letter'
+      const orientation = orientationSelect.value; // 'portrait' or 'landscape'
+      const marginMM = Number(marginInput.value) || 10;
+      const quality = Number(qualityInput.value) || 0.95;
+      const filename = (filenameInput.value || 'images-to-pdf') + '.pdf';
+
+      // jsPDF unit mm
+      const mmToPt = (mm)=> mm * 2.83464567; // not used directly but keep for reference
+
+      // page dimensions in mm (width,height) for portrait
+      const PAGE_SIZES = {
+        'a4': {w:210, h:297},
+        'letter': {w:215.9, h:279.4}
+      };
+      let page = PAGE_SIZES[size];
+      let pageW = page.w; let pageH = page.h;
+      if(orientation==='landscape') [pageW,pageH] = [pageH,pageW];
+
+      const pdf = new jsPDF({ unit:'mm', format:[pageW, pageH], orientation: orientation });
+
+      for(let i=0;i<items.length;i++){
+        const it = items[i];
+        // load image as HTMLImageElement to read natural size
+        const img = await loadImage(it.url);
+        // compute available area
+        const availW = pageW - marginMM*2;
+        const availH = pageH - marginMM*2;
+
+        // image ratio
+        const ratio = Math.min(availW / img.naturalWidth * (25.4/96), availH / img.naturalHeight * (25.4/96));
+        // Explanation: convert px to mm using 96 DPI -> px * 25.4/96 = mm
+        // We'll calculate target width/height in mm
+        const pxToMm = (px)=> px * 25.4 / 96;
+        let targetWmm = pxToMm(img.naturalWidth) * Math.min(1, availW / (pxToMm(img.naturalWidth)));
+        let targetHmm = pxToMm(img.naturalHeight) * Math.min(1, availH / (pxToMm(img.naturalHeight)));
+
+        // Fit preserving aspect
+        const scale = Math.min(availW / targetWmm, availH / targetHmm);
+        targetWmm = targetWmm * scale;
+        targetHmm = targetHmm * scale;
+
+        // center
+        const x = (pageW - targetWmm)/2;
+        const y = (pageH - targetHmm)/2;
+
+        // convert image to dataURL with desired quality
+        const dataUrl = await imageToDataUrl(it.url, quality);
+
+        // add to pdf
+        // imgData type 'JPEG' or 'PNG'
+        const imgType = dataUrl.indexOf('image/png')>=0 ? 'PNG' : 'JPEG';
+        pdf.addImage(dataUrl, imgType, x, y, targetWmm, targetHmm);
+        if(i < items.length -1) pdf.addPage([pageW,pageH], orientation);
+      }
+
+      pdf.save(filename);
+    }
+
+    function loadImage(url){
+      return new Promise((res, rej)=>{
+        const img = new Image(); img.onload = ()=> res(img); img.onerror = rej; img.src = url;
+      });
+    }
+
+    function imageToDataUrl(srcUrl, quality=0.95){
+      return new Promise((res, rej)=>{
+        const img = new Image(); img.crossOrigin = 'anonymous';
+        img.onload = ()=>{
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img,0,0);
+          // default to JPEG to reduce size (if original was PNG with transparency you'll lose it)
+          const mime = 'image/jpeg';
+          try{
+            const data = canvas.toDataURL(mime, quality);
+            res(data);
+          }catch(e){
+            rej(e);
+          }
+        };
+        img.onerror = rej;
+        img.src = srcUrl;
+      });
+    }
+
+    convertBtn.addEventListener('click', ()=>{
+      convertBtn.disabled = true; convertBtn.textContent = 'Converting...';
+      convert().catch(err=>{ console.error(err); alert('Conversion failed: '+err.message)}).finally(()=>{ convertBtn.disabled=false; convertBtn.textContent='Convert to PDF' });
+    });
+
+    // drag & drop reordering: allow the previews container to handle drop at positions
+    previews.addEventListener('dragover', (e)=> e.preventDefault());
+
+    // small enhancement: keyboard support to move selected thumbnail
+
+    // initial render
+    render();
+
+  </script>
+</body>
+</html>
